@@ -52,6 +52,12 @@ header.top{
 .tema .bolas i{width:20px;height:20px;border-radius:50%;border:2px solid var(--surface);margin-left:-5px}
 .tema .bolas i:first-child{margin-left:0}
 .tema.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.faixa-lic{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--accent-soft);color:var(--accent-ink);font-size:14px;line-height:1.4;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.faixa-lic.fim{background:var(--warn-soft);color:var(--warn)}
+.faixa-lic button{flex:none;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;font-weight:600;cursor:pointer}
+.lic-status{font-size:14px;margin:0 0 10px;color:var(--ink)}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.lic-status b{color:var(--accent-ink)}
 .cor-livre{position:relative;overflow:hidden}
 .cor-livre input{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
 .top .sub{font-size:12.5px;color:var(--gold);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -448,6 +454,7 @@ a.lk{color:var(--accent-ink);font-weight:600;text-decoration:underline;cursor:po
   <section class="view on" id="v-lista">
     <img id="logoAbertura" class="logo-abertura hidden" alt="">
     <div id="nomeAbertura" class="nome-abertura hidden"></div>
+    <div id="faixaLic" class="faixa-lic hidden" role="status"></div>
     <div id="agendaBox"></div>
     <div class="search"><input type="text" id="q" placeholder="Buscar por nome, telefone, CPF ou e-mail" oninput="renderLista()"></div>
     <div class="chips" style="margin-bottom:6px">
@@ -925,6 +932,18 @@ a.lk{color:var(--accent-ink);font-weight:600;text-decoration:underline;cursor:po
 <div class="modal" id="mMenu" onclick="if(event.target===this)closeM('mMenu')">
   <div class="sheet">
     <h2>Ajustes</h2>
+    <div class="card" id="licBox">
+      <h2>Ativação do app</h2>
+      <p class="lic-status" id="licStatus"></p>
+      <div id="licForm">
+        <label class="f"><span>Código de ativação</span><input type="text" id="c_codigo" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></label>
+        <div class="btn-row" style="margin:0 0 4px">
+          <button class="btn dark" onclick="ativarApp()">Ativar</button>
+          <a class="btn" id="licComprar" target="_blank" rel="noopener">Comprar o app</a>
+        </div>
+        <p class="note" style="margin:6px 0 0">A ativação precisa de internet uma única vez. Depois o app funciona sem internet.</p>
+      </div>
+    </div>
     <div class="card">
       <h2>Dados da profissional</h2>
       <label class="f"><span>Nome</span><input type="text" id="c_nome"></label>
@@ -1045,6 +1064,71 @@ function aplicarMarca(){
   if(!fav){fav=document.createElement('link');fav.id='favMarca';fav.rel='icon';fav.type='image/png';document.head.appendChild(fav)}
   fav.href=ico||ICONE_APP;
 }
+/* ---------- licença: pagamento único, 14 dias de teste, ativação por código ---------- */
+const TESTE_DIAS=14;
+const LIC_URL='licencas.json';            // só resumos (SHA-256) dos códigos vendidos: nenhum dado de cliente
+const CONTATO_COMPRA='5584991914342';     // WhatsApp de quem vende o app
+function licenca(){const l=(DB.config||{}).licenca;return l&&l.codigo?l:null}
+function hojeISO(){const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+function diasDeTeste(){
+  const c=DB.config||{};
+  if(!c.testeDesde)return TESTE_DIAS;
+  const passados=Math.floor((new Date(hojeISO())-new Date(c.testeDesde))/86400000);
+  return Math.max(0,TESTE_DIAS-passados);
+}
+async function garantirInicioTeste(){
+  if(!DB.config)DB.config={};
+  if(!DB.config.testeDesde){DB.config.testeDesde=hojeISO();try{await salvarIndice()}catch(e){}}
+}
+function podeEditar(){return !!licenca()||diasDeTeste()>0}
+function avisoBloqueio(){
+  toast('O período de teste acabou. Ative o app para continuar criando e editando fichas.');
+  openMenu().then(()=>{const b=$('licBox');if(b)b.scrollIntoView({block:'start'})});
+}
+function codigoNormal(s){return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'')}
+function codigoBonito(s){return codigoNormal(s).replace(/(.{4})(?=.)/g,'$1-')}
+async function resumoCodigo(norm){
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ficha-atendimento:'+norm));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function ativarApp(){
+  const norm=codigoNormal($('c_codigo').value);
+  if(norm.length<12)return toast('Digite o código completo, com 12 letras e números.');
+  let lista;
+  try{const r=await fetch(LIC_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;lista=await r.json()}
+  catch(e){return toast('Sem conexão. Conecte-se à internet para ativar; depois o app funciona sem ela.')}
+  const h=await resumoCodigo(norm);
+  if(!Array.isArray(lista.hashes)||!lista.hashes.includes(h))return toast('Código não encontrado. Confira as letras e os números.');
+  const antes=DB.config.licenca;
+  DB.config.licenca={codigo:codigoBonito(norm),ativadoEm:new Date().toISOString()};
+  try{await salvarIndice()}catch(e){DB.config.licenca=antes;return toast(e.message)}
+  $('c_codigo').value='';renderLicenca();toast('App ativado. Obrigada!');
+}
+function renderLicenca(){
+  const l=licenca(),dias=diasDeTeste(),f=$('faixaLic');
+  if(f){
+    f.innerHTML='';
+    if(l){f.classList.add('hidden')}
+    else{
+      const txt=document.createElement('span'),bt=document.createElement('button');
+      txt.textContent=dias>0?`Teste grátis: ${dias===1?'falta 1 dia':'faltam '+dias+' dias'}.`
+        :'O teste acabou. Você ainda pode ver e exportar suas fichas.';
+      bt.type='button';bt.textContent='Ativar o app';
+      bt.onclick=()=>openMenu().then(()=>{const b=$('licBox');if(b)b.scrollIntoView({block:'start'})});
+      f.append(txt,bt);f.classList.toggle('fim',dias<=0);f.classList.remove('hidden');
+    }
+  }
+  const st=$('licStatus');
+  if(st){
+    st.innerHTML='';
+    if(l){st.append('App ativado. Código ');const b=document.createElement('b');b.textContent=l.codigo;st.append(b,'.')}
+    else st.textContent=dias>0?`Você está no teste grátis: ${dias===1?'falta 1 dia':'faltam '+dias+' dias'}.`
+      :'O teste acabou. Suas fichas continuam aqui para ver e exportar. Para criar e editar, ative o app.';
+    $('licForm').classList.toggle('hidden',!!l);
+    const a=$('licComprar');
+    if(a)a.href='https://wa.me/'+CONTATO_COMPRA+'?text='+encodeURIComponent('Olá! Quero comprar o app Ficha de Atendimento.');
+  }
+}
 let marcaEdit={logo:'',logoIcone:''};
 /* ---------- cores: cada profissional escolhe um tom; o app e o PDF derivam a paleta dele ---------- */
 const TEMA_CLASSICO={'--bg':'#F6F3EC','--surface2':'#FAF8F3','--ink':'#2B2119','--muted':'#7A6B57','--line':'#E7DFD1',
@@ -1152,7 +1236,7 @@ function lerMarca(input,campo){
 function removerMarca(campo){marcaEdit[campo]='';renderMarcaAjustes()}
 const APP='ficha_estetica';          // NUNCA versionar este nome: é a chave do banco
 const APPS_LEGADO=['ficha_estetica_v1'];  // nomes usados antes, só para recuperar dados
-const APP_VERSAO=26;
+const APP_VERSAO=27;
 const SCHEMA=6;              // v22: home care absorvido pela prescrição única
 const BACKUP_TIPO='ficha-atendimento-backup';
 
@@ -1811,6 +1895,7 @@ function setTab(b){document.querySelectorAll('[data-tab]').forEach(x=>x.classLis
 async function openMenu(){
   const c=DB.config;
   renderSyncAjustes();
+  renderLicenca();
   $('versaoApp').textContent='Ficha de Atendimento · versão '+APP_VERSAO;
   const sc=$('statsCat');
   if(sc)sc.textContent=`${procedimentosAtivos().length} procedimento(s) · ${produtosAtivos().length} produto(s) em uso`;
@@ -1988,7 +2073,7 @@ function montarChipsProcedimentos(marcados){
   chips('procBox',nomes);
   marcarChips('procBox',ja);
 }
-function novaFicha(){
+function novaFicha(){if(!podeEditar())return avisoBloqueio();
   editando=null;atual=null;agFichaPend=null;
   montarChipsProcedimentos([]);
   view('form');head('Nova ficha','Preencha e colha a assinatura');
@@ -2103,7 +2188,7 @@ function coletarFicha(){
     sessoes:editando?(editando.sessoes||[]):[]
   };
 }
-async function salvarFicha(forcar){
+async function salvarFicha(forcar){if(!podeEditar())return avisoBloqueio();
   const rec=coletarFicha();
   if(!rec.nome){toast('Informe o nome da cliente.');$('f_nome').focus();return}
   if(!forcar){
@@ -2340,7 +2425,7 @@ function medidaVazia(r){
   const campos=['altura','peso','gordura','musculo','visceral','kcal','idadeCorp'];
   return !campos.some(k=>r[k])&&!Object.values(r.perimetria||{}).some(v=>v);
 }
-async function salvarMedida(){
+async function salvarMedida(){if(!podeEditar())return avisoBloqueio();
   const data=$('m_data').value||hoje();
   const perimetria={};
   PERIMETRIA.forEach(([k])=>{const v=$('p_'+k).value.trim();if(v)perimetria[k]=v});
@@ -2742,7 +2827,7 @@ function cardAg(a,lista){
 }
 
 /* ---------- agenda: cadastro ---------- */
-function novoAgendamento(o){
+function novoAgendamento(o){if(!podeEditar())return avisoBloqueio();
   o=o||{};
   agEdit=o.id?AG.find(a=>a.id===o.id)||null:null;
   const a=agEdit;
@@ -2803,7 +2888,7 @@ function avisarConflitoAg(){
   if(cf.length)$('agConflito').textContent='Choca com '+cf.map(b=>`${nomeDoAg(b)} (${b.hora}–${hhmm(fimAg(b))})`).join(', ')+'. Dá para salvar assim mesmo.';
 }
 function fecharAg(){$('mAg').classList.remove('on');agEdit=null}
-async function salvarAg(){
+async function salvarAg(){if(!podeEditar())return avisoBloqueio();
   const nome=$('ag_nome').value.trim().replace(/\s+/g,' ');
   if(!agCliId&&!nome){toast('Escolha a cliente ou digite o nome.');$('ag_nome').focus();return}
   if(!$('ag_data').value){toast('Informe a data.');return}
@@ -2975,7 +3060,7 @@ function abrirProcCat(id,retorno){
   setTimeout(()=>{try{$('pc_nome').focus()}catch(e){}},60);
 }
 function fecharProc(){$('mProc').classList.remove('on');procCatEdit=null;aoSalvarProc=null}
-async function salvarProcCat(){
+async function salvarProcCat(){if(!podeEditar())return avisoBloqueio();
   const nome=$('pc_nome').value.trim().replace(/\s+/g,' ');
   if(!nome){toast('Informe o nome do procedimento.');$('pc_nome').focus();return}
   const igual=CAT.procedimentos.find(p=>p.nome.toLowerCase()===nome.toLowerCase()&&(!procCatEdit||p.id!==procCatEdit.id));
@@ -3049,7 +3134,7 @@ function pickFotoProduto(origem){
   };
   inp.click();
 }
-async function salvarProdCat(){
+async function salvarProdCat(){if(!podeEditar())return avisoBloqueio();
   const nome=$('pd_nome').value.trim().replace(/\s+/g,' ');
   if(!nome){toast('Informe o nome do produto.');$('pd_nome').focus();return}
   const rec={
@@ -3158,7 +3243,7 @@ async function abrirPresc(id,opc){
     if(inicial)padPresc.desenhar(inicial);
   });
 }
-function duplicarPresc(id){
+function duplicarPresc(id){if(!podeEditar())return avisoBloqueio();
   const pr=(atual.prescricoes||[]).find(x=>x.id===id);
   if(pr)abrirPresc(null,{base:pr,sessaoId:''});
 }
@@ -3195,7 +3280,7 @@ function adicionarCuidadoPresc(id){
 }
 function removerCuidadoPresc(i){lerCuidadosTela();cuidTmp.splice(i,1);renderCuidadosPresc()}
 function fecharPresc(){$('mPresc').classList.remove('on');prescEdit=null}
-async function salvarPresc(){
+async function salvarPresc(){if(!podeEditar())return avisoBloqueio();
   lerCuidadosTela();
   const texto=$('pr_texto').value.replace(/\s+$/,'');
   const cuidados=cuidTmp.map(c=>({procId:c.procId||'',nome:c.nome,texto:String(c.texto||'').replace(/\s+$/,'')}));
@@ -3517,7 +3602,7 @@ async function comprimir(file,max=1280,q=.72){
   if(bmp&&bmp.close)bmp.close();
   return {src:cv.toDataURL('image/jpeg',q),w,h,ts:new Date().toISOString()};
 }
-async function salvarSessao(){
+async function salvarSessao(){if(!podeEditar())return avisoBloqueio();
   const ehSessao=$('s_tipo').value==='Sessão';
   const num=Number($('s_num').value)||proximoNumero(atual);
   if(ehSessao){
@@ -3589,7 +3674,8 @@ async function salvarConfig(){
              assinatura:dataURIok(nova)?nova:'',
              logo:dataURIok(marcaEdit.logo)?marcaEdit.logo:'',
              logoIcone:dataURIok(marcaEdit.logoIcone)?marcaEdit.logoIcone:'',
-             tema:{cor:/^#[0-9A-Fa-f]{6}$/.test(temaEdit)?temaEdit:''}};
+             tema:{cor:/^#[0-9A-Fa-f]{6}$/.test(temaEdit)?temaEdit:''},
+             licenca:(antes&&antes.licenca)||null,testeDesde:(antes&&antes.testeDesde)||hojeISO()};
   try{await salvarIndice()}catch(e){DB.config=antes;return toast(e.message)}
   aplicarMarca();aplicarTema();
   toast('Ajustes salvos');closeM('mMenu');
@@ -4646,7 +4732,7 @@ async function lerUnidade(k){
   return undefined;
 }
 async function gravarUnidade(k,v){
-  if(k==='config'){DB.config=v||{};try{aplicarMarca()}catch(e){}return}                       // índice gravado no fim
+  if(k==='config'){DB.config=v||{};try{aplicarMarca();renderLicenca()}catch(e){}return}                       // índice gravado no fim
   if(k==='catalogo'){CAT.procedimentos=(v&&v.procedimentos)||[];CAT.produtos=(v&&v.produtos)||[];
     await Store.setRaw('catalogo',{versao:APP_VERSAO,procedimentos:CAT.procedimentos,produtos:CAT.produtos});return}
   if(k==='agenda'){AG=(v&&v.itens)||[];await Store.setRaw('agenda',{versao:APP_VERSAO,itens:AG});return}
@@ -5036,7 +5122,9 @@ async function iniciar(){
   montarForm();initSig();
   const volta=Drive.tratarRetorno();             // voltando da renovação discreta do login
   await carregar();
+  await garantirInicioTeste();
   aplicarMarca();
+  renderLicenca();
   renderLista();
   if(volta==='ok'){try{const r=JSON.parse(sessionStorage.getItem('ficha.ret')||'{}');sessionStorage.removeItem('ficha.ret');if(r.cliente&&DB.clientes.some(c=>c.id===r.cliente))await abrirCliente(r.cliente)}catch(e){}}
   Sync.init();
