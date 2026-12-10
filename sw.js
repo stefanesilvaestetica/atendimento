@@ -1,6 +1,6 @@
 // Guarda o app no aparelho para abrir mesmo sem internet. A versão nova é baixada em segundo plano
 // e passa a valer na próxima vez que o app for aberto. TROCAR O NOME DO CACHE EM TODA PUBLICAÇÃO.
-const CACHE = 'atendimento-v25';
+const CACHE = 'atendimento-v26';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-v2-192.png', './icon-v2-512.png',
   './lib/jspdf.umd.min.js', './lib/jszip.min.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
