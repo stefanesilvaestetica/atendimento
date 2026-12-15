@@ -1236,7 +1236,7 @@ function lerMarca(input,campo){
 function removerMarca(campo){marcaEdit[campo]='';renderMarcaAjustes()}
 const APP='ficha_estetica';          // NUNCA versionar este nome: é a chave do banco
 const APPS_LEGADO=['ficha_estetica_v1'];  // nomes usados antes, só para recuperar dados
-const APP_VERSAO=27;
+const APP_VERSAO=28;
 const SCHEMA=6;              // v22: home care absorvido pela prescrição única
 const BACKUP_TIPO='ficha-atendimento-backup';
 
@@ -5125,6 +5125,7 @@ async function iniciar(){
   await garantirInicioTeste();
   aplicarMarca();
   renderLicenca();
+  view('lista');                                 // liga o botão "+ Nova ficha" já na primeira tela
   renderLista();
   if(volta==='ok'){try{const r=JSON.parse(sessionStorage.getItem('ficha.ret')||'{}');sessionStorage.removeItem('ficha.ret');if(r.cliente&&DB.clientes.some(c=>c.id===r.cliente))await abrirCliente(r.cliente)}catch(e){}}
   Sync.init();
